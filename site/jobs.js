@@ -176,8 +176,8 @@ export const about = {
       id: 'home',
       icon: '🎮',
       label: 'Home',
-      title: 'Games, code & the pool',
-      text: 'Video games to unwind, and coding just for fun: side projects, experiments, and whatever I’m curious about. This voxel CV is one of them. And when it’s warm, you’ll find us in the pool at home.',
+      title: 'Games & code',
+      text: 'Video games to unwind, and coding just for fun: side projects, experiments, and whatever I’m curious about. This voxel CV is one of them.',
     },
     {
       id: 'beach',
