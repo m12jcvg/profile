@@ -178,6 +178,10 @@ export const about = {
       label: 'Home',
       title: 'Games & code',
       text: 'Video games to unwind, and coding just for fun: side projects, experiments, and whatever I’m curious about. This voxel CV is one of them.',
+      // Things I've built for fun; the arcade cabinet opens the first one.
+      links: [
+        { label: '🕹️ Play Blockhold, a voxel RTS', href: 'https://blockhold.jcvg.dev/' },
+      ],
     },
     {
       id: 'beach',

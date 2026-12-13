@@ -132,7 +132,8 @@ function select(id) {
   current = id;
   const z = about.zones.find((x) => x.id === id);
   card.innerHTML = z
-    ? `<div class="card-top"><span class="badge tag">${z.icon} ${esc(z.label)}</span></div><h2>${esc(z.title)}</h2><p class="summary">${esc(z.text)}</p>`
+    ? `<div class="card-top"><span class="badge tag">${z.icon} ${esc(z.label)}</span></div><h2>${esc(z.title)}</h2><p class="summary">${esc(z.text)}</p>
+       ${(z.links ?? []).map((l) => `<a class="more" href="${esc(l.href)}" target="_blank" rel="noopener">${esc(l.label)} →</a>`).join('')}`
     : `<div class="card-top"><span class="badge tag">✦ Everything</span></div><h2>${esc(about.title)}</h2><p class="summary">${esc(about.intro)}</p>
        <ul>${about.zones.map((x) => `<li>${x.icon} ${esc(x.title)}</li>`).join('')}</ul>`;
   card.classList.remove('swap');
@@ -180,7 +181,11 @@ canvas.addEventListener('click', (e) => {
   else if (name === 'taco') play([[180, 0, 0.05], [160, 0.09, 0.05], [200, 0.18, 0.08]], 'square', 0.07); // chomp chomp
   else if (name === 'flag') play([[392, 0, 0.12], [523, 0.12, 0.2]], 'triangle', 0.05);
   else if (name === 'swimmer' || name === 'float') play([[300, 0, 0.05], [600, 0.04, 0.12]], 'sine', 0.08); // splash
-  else if (name === 'arcade') play([[523, 0, 0.06], [659, 0.06, 0.06], [784, 0.12, 0.06], [1047, 0.18, 0.12]], 'square', 0.05); // level up!
+  else if (name === 'arcade') {
+    play([[523, 0, 0.06], [659, 0.06, 0.06], [784, 0.12, 0.06], [1047, 0.18, 0.12]], 'square', 0.05); // level up!
+    const game = about.zones.find((z) => z.id === 'home').links?.[0];
+    if (game) open(game.href, '_blank', 'noopener'); // right away, so popup blockers see the click
+  }
   else if (name === 'crab') play([[1200, 0, 0.03], [1400, 0.05, 0.03], [1200, 0.1, 0.03]], 'square', 0.03);
   const zone = zoneAt(hit.point);
   // the grill: sizzle and a burst of smoke
