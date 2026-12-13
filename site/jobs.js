@@ -4,8 +4,10 @@ export const profile = {
   name: 'Julio Vidal',
   title: 'Senior Full-Stack Software Developer',
   location: 'Ottawa, Ontario',
+  // No email: keep it off the public page.
   links: [
-    // TODO: add GitHub / LinkedIn. No email: keep it off the public page.
+    { label: 'LinkedIn', href: 'https://www.linkedin.com/in/julio-vidal-1a598a162/' },
+    { label: 'GitHub', href: 'https://github.com/m12jcvg' },
   ],
 };
 
@@ -102,7 +104,7 @@ export const jobs = [
   },
   {
     company: 'Parsel',
-    role: 'Software Developer',
+    role: 'Software Developer · Parcel Wrangler',
     years: '2025 – present',
     scene: 'hub',
     accent: 0xff7043,
