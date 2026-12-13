@@ -90,12 +90,14 @@ export const jobs = [
   },
   {
     company: 'Instacart',
-    role: 'TODO: your role',
+    role: 'Software Engineer',
     years: '2025',
     scene: 'market',
     accent: 0xe57373,
-    summary: 'TODO: one line about the projects you worked on.',
-    highlights: ['TODO: a project you shipped'],
+    summary: 'A short stint on search, before moving to Parsel.',
+    highlights: [
+      'Owned (DRI) the seasonal campaign boosting project: a config-driven way to boost and pin search results across several search surfaces, to lift click-through and conversion during seasonal events',
+    ],
     stack: [],
   },
   {
