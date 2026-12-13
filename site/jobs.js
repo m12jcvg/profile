@@ -90,7 +90,7 @@ export const jobs = [
   },
   {
     company: 'Instacart',
-    role: 'Software Engineer',
+    role: 'Senior Software Developer',
     years: '2025',
     scene: 'market',
     accent: 0xe57373,
