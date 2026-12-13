@@ -1,0 +1,5 @@
+# Everyone is welcome, AI crawlers included. Plain-text CV: /cv.md (index: /llms.txt)
+User-agent: *
+Allow: /
+
+Sitemap: https://jcvg.dev/sitemap.xml

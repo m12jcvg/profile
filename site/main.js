@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { profile, jobs, side } from './jobs.js';
+import { cvHtml } from './cv.js';
 import { generateJob, bridge, car, cloud, heroCar, VoxelGrid, mulberry32, LANE_Z } from './world.js';
 import { honk, blip, bindMuteButton } from './sound.js';
 import { configureVoxels, toMesh, startAssembly, clock } from './voxels.js';
@@ -396,13 +397,7 @@ card.addEventListener('click', (e) => {
 
 // Plain-text CV for recruiters, screen readers and anyone in a hurry.
 const textCv = document.getElementById('text-cv');
-textCv.querySelector('.text-body').innerHTML = `
-  <h1>${esc(profile.name)}</h1><p>${esc(profile.title)}${profile.location ? ` · ${esc(profile.location)}` : ''}</p>
-  ${[...jobs].reverse().map((j) => `
-    <section><h2>${esc(j.company)} <small>${esc(j.years)}${j.tag ? ` · ${esc(j.tag.toLowerCase())}` : ''}</small></h2><p class="role">${esc(j.role)}</p>
-    <ul>${j.highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul></section>`).join('')}
-  ${side ? `<section><h2>${esc(side.title)}</h2>${side.sections.map((sec) => `
-    <p class="role">${esc(sec.heading)}</p><ul>${sec.items.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>`).join('')}</section>` : ''}`;
+textCv.querySelector('.text-body').innerHTML = cvHtml();
 document.getElementById('open-text').addEventListener('click', () => textCv.showModal());
 textCv.querySelector('.close').addEventListener('click', () => textCv.close());
 
