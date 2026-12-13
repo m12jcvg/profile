@@ -8,7 +8,9 @@ Julio's CV as a small voxel world: drive through the places I've worked (`index.
 
 ## Run locally
 
-    cd site && python3 -m http.server 8000
+    docker build -t profile . && docker run --rm -p 8000:80 profile
+
+Then open http://localhost:8000 (`/about` needs nginx; a plain `python3 -m http.server` in `site/` only serves `/about.html`).
 
 ## Deploy
 
