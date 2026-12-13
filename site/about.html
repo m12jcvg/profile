@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Julio Vidal — Off the Clock</title>
+  <meta name="description" content="The person behind the commits: snowboarding, skiing, beach days, video games, coding for fun and BBQs with friends and family." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="about">
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div id="labels" aria-hidden="true"></div>
+
+  <header class="hud">
+    <h1 id="name"></h1>
+    <p>Off the clock</p>
+    <a class="pill" href="index.html">← My career</a>
+    <button id="mute" class="ghost icon" aria-label="Mute sounds">🔊</button>
+  </header>
+
+  <article id="card"></article>
+  <nav id="zones" aria-label="Zones"></nav>
+  <div id="live" class="sr-only" aria-live="polite"></div>
+
+  <noscript><p style="padding:2rem">This page needs JavaScript for the 3D view.</p></noscript>
+  <script type="module" src="about.js"></script>
+</body>
+</html>
