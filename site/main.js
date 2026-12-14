@@ -253,10 +253,11 @@ document.getElementById('scroll-space').style.height = `${N * 100}vh`;
 const maxScroll = () => document.documentElement.scrollHeight - innerHeight;
 const smoothstep = (t) => t * t * (3 - 2 * t);
 
-// Raw scroll maps linearly to stops; reshape it so the camera dwells at each one.
+// Raw scroll maps linearly to stops, newest at the top so scrolling down goes back
+// in time; reshape it so the camera dwells at each one.
 function journey() {
   const max = maxScroll();
-  const raw = max > 0 ? (scrollY / max) * (N - 1) : 0;
+  const raw = max > 0 ? (1 - scrollY / max) * (N - 1) : N - 1;
   const i = Math.floor(raw);
   const f = Math.min(Math.max((raw - i - 0.3) / 0.4, 0), 1);
   return Math.min(i + smoothstep(f), N - 1);
@@ -272,12 +273,12 @@ function step(d) {
 function scrollToJob(i, smooth = !reduceMotion) {
   heading = i;
   headingAt = performance.now();
-  scrollTo({ top: (i / (N - 1)) * maxScroll(), behavior: smooth ? 'smooth' : 'auto' });
+  scrollTo({ top: (1 - i / (N - 1)) * maxScroll(), behavior: smooth ? 'smooth' : 'auto' });
 }
 
 // Deep links: /#stripe jumps straight to that stop.
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-// Without a deep link, open on the current job: visitors scroll up to go back in time.
+// Without a deep link, open on the current job: visitors scroll down to go back in time.
 const jumpToHash = (smooth) => {
   const i = jobs.findIndex((j) => slug(j.company) === location.hash.slice(1));
   scrollToJob(i >= 0 ? i : N - 1, smooth);
@@ -305,7 +306,9 @@ document.getElementById('links').innerHTML = profile.links
 
 const timeline = document.getElementById('timeline');
 timeline.innerHTML = jobs
-  .map((j, i) => `<li><button data-i="${i}" style="--accent:${hex(j.accent)}"><span class="dot"></span><span class="t-name">${esc(j.company)}</span><span class="t-years">${esc(j.years)}${j.tag ? ` · ${esc(j.tag.toLowerCase())}` : ''}</span></button></li>`)
+  .map((j, i) => [j, i])
+  .reverse() // newest on top, matching the scroll direction
+  .map(([j, i]) => `<li><button data-i="${i}" style="--accent:${hex(j.accent)}"><span class="dot"></span><span class="t-name">${esc(j.company)}</span><span class="t-years">${esc(j.years)}${j.tag ? ` · ${esc(j.tag.toLowerCase())}` : ''}</span></button></li>`)
   .join('');
 if (side)
   timeline.insertAdjacentHTML('beforeend', `<li class="t-side"><button data-side style="--accent:${hex(side.accent)}"><span class="dot"></span><span class="t-name">${esc(side.title)}</span><span class="t-years">${esc(side.tag.toLowerCase())}</span></button></li>`);
@@ -348,7 +351,7 @@ function renderCard(i) {
   card.classList.remove('swap');
   void card.offsetWidth;
   card.classList.add('swap');
-  timeline.querySelectorAll('button').forEach((b, k) => b.classList.toggle('active', k === i));
+  timeline.querySelectorAll('button').forEach((b) => b.classList.toggle('active', +b.dataset.i === i));
 }
 
 // Side island: opening it parks the camera over it until the visitor scrolls again.
