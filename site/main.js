@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { profile, jobs, side } from './jobs.js';
 import { cvHtml } from './cv.js';
-import { generateJob, bridge, car, cloud, heroCar, VoxelGrid, mulberry32, LANE_Z } from './world.js';
+import { generateJob, mulberry32, LANE_Z } from './world.js';
+import { configureModels, modelJob, heroCarModel, bridgeModel, trafficCarModel, personModel, cloudModel, birdModel } from './models.js';
 import { honk, blip, bindMuteButton } from './sound.js';
 import { configureVoxels, toMesh, startAssembly, clock } from './voxels.js';
-import { createStage, ISO_OFFSET } from './stage.js';
+import { createStage, SUN } from './stage.js';
 
 const SPACING = 44; // world units between island centres
-const FOCUS_Y = 9;
+const FOCUS_Y = 17; // above the islands, so tall towers fit under the top edge
 const N = jobs.length;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const small = matchMedia('(max-width: 760px)').matches; // phones: lighter rendering
@@ -18,19 +19,24 @@ const snowy = season ? season === 'winter' : [11, 0, 1].includes(new Date().getM
 // ---------- stage ----------
 
 configureVoxels({ snowy, reduceMotion });
+configureModels({ snowy, reduceMotion });
 const canvas = document.getElementById('scene');
-const { renderer, scene, camera, hemi, sun, sunOffset: SUN_OFFSET, composer, tiltH, tiltV, drawSky, setSize, render } = createStage(canvas, { small });
+const { renderer, scene, camera, hemi, sun, sunOffset: SUN_OFFSET, composer, tiltH, tiltV, drawSky, setSize, frame: frameView, aim, render } = createStage(canvas, { small });
 
 // ---------- world ----------
 
 const labelsEl = document.getElementById('labels');
 
-const stops = jobs.map((job, i) => {
-  const { base, s, W, labelY, props } = generateJob(job);
-  const x = i * SPACING;
+// Stops whose scene has been converted use the rounded models; the rest are still voxels.
+function voxelJob(job, o) {
+  const { base, s, W, labelY, props } = generateJob(job, o);
   const solid = (x, y, z) => base.has(x, y, z) || s.has(x, y, z);
-  const baseMesh = toMesh(base, { solid });
-  const sMesh = toMesh(s, { solid, animate: true });
+  return { base: toMesh(base, { solid }), s: toMesh(s, { solid, animate: true }), W, labelY, props };
+}
+
+const stops = jobs.map((job, i) => {
+  const { base: baseMesh, s: sMesh, W, labelY, props } = modelJob(job) ?? voxelJob(job);
+  const x = i * SPACING;
   baseMesh.position.x = sMesh.position.x = x;
   baseMesh.userData.job = sMesh.userData.job = i;
   scene.add(baseMesh, sMesh);
@@ -42,8 +48,8 @@ const stops = jobs.map((job, i) => {
   labelsEl.append(label);
 
   // Moving parts (barrier arm, crane trolley, parcels) live in their own small meshes.
-  const parts = props.map(({ name, grid, at }) => {
-    const mesh = toMesh(grid);
+  const parts = props.map(({ name, grid, mesh: model, at }) => {
+    const mesh = model ?? toMesh(grid);
     mesh.position.set(x + at[0], at[1], at[2]);
     mesh.userData.home = mesh.position.clone();
     mesh.userData.name = name;
@@ -58,11 +64,8 @@ const stops = jobs.map((job, i) => {
 // The side-work island floats behind the road, next to the stop it's `near`.
 const sideNear = Math.max(0, jobs.findIndex((j) => j.company === side?.near));
 const sideStop = side && (() => {
-  const { base, s, labelY } = generateJob(side, { withRoad: false });
+  const { base: baseMesh, s: sMesh, labelY } = modelJob(side, { withRoad: false }) ?? voxelJob(side, { withRoad: false });
   const pos = new THREE.Vector3(sideNear * SPACING - 14, 4, -33);
-  const solid = (x, y, z) => base.has(x, y, z) || s.has(x, y, z);
-  const baseMesh = toMesh(base, { solid });
-  const sMesh = toMesh(s, { solid, animate: true });
   baseMesh.position.copy(pos);
   sMesh.position.copy(pos);
   baseMesh.userData.job = sMesh.userData.job = 'side';
@@ -81,26 +84,22 @@ const pickables = [...stops, ...(sideStop ? [sideStop] : [])].flatMap((s) => [s.
 // (the player car is added to pickables once it exists, so clicking it honks)
 
 // Bridges between islands, plus a short road in and out.
-const roads = new VoxelGrid(mulberry32(7));
-for (let i = 0; i < N - 1; i++) bridge(roads, stops[i].x + stops[i].W / 2, stops[i + 1].x - stops[i + 1].W / 2 - 1);
-bridge(roads, stops[0].x - stops[0].W / 2 - 8, stops[0].x - stops[0].W / 2 - 1);
-bridge(roads, stops[N - 1].x + stops[N - 1].W / 2, stops[N - 1].x + stops[N - 1].W / 2 + 7);
-scene.add(toMesh(roads));
+for (let i = 0; i < N - 1; i++) scene.add(bridgeModel(stops[i].x + stops[i].W / 2, stops[i + 1].x - stops[i + 1].W / 2 - 1));
+scene.add(bridgeModel(stops[0].x - stops[0].W / 2 - 8, stops[0].x - stops[0].W / 2 - 1));
+scene.add(bridgeModel(stops[N - 1].x + stops[N - 1].W / 2, stops[N - 1].x + stops[N - 1].W / 2 + 7));
 
 // The player car: you, driving through your career.
-const carGrid = heroCar(new VoxelGrid(mulberry32(1)));
-const playerCar = toMesh(carGrid);
+const playerCar = heroCarModel();
 playerCar.position.set(0, 0, LANE_Z);
 scene.add(playerCar);
 playerCar.userData.job = 'car';
 pickables.push(playerCar);
 
-// Clouds drifting across. A cool emissive keeps them white instead of sun-tinted.
-const cloudMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 });
+// Clouds drifting across. A strong emissive keeps them white instead of sun-tinted.
 const cloudRng = mulberry32(42);
 const worldMin = -60, worldMax = (N - 1) * SPACING + 60;
 const clouds = Array.from({ length: Math.ceil(N * 1.6) }, () => {
-  const mesh = toMesh(cloud(cloudRng), { shadows: false, material: cloudMaterial, solid: () => false });
+  const mesh = cloudModel(cloudRng);
   mesh.position.set(
     worldMin + cloudRng() * (worldMax - worldMin),
     20 + Math.floor(cloudRng() * 6),
@@ -122,11 +121,7 @@ const SKIN = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
 // Cars in the westbound lane (z 6–7), looping along the stretch of road that exists.
 const roadMin = stops[0].x - stops[0].W / 2 - 6, roadMax = stops[N - 1].x + stops[N - 1].W / 2 + 5;
 const traffic = Array.from({ length: Math.ceil(N * 1.3) }, () => {
-  const g = new VoxelGrid(lifeRng);
-  car(g, -2, -1, pickOne([0x1e88e5, 0xfdd835, 0xeeeeee, 0x43a047, 0x8e24aa, 0x26c6da]), 'x', 4);
-  g.set(-2, 1, -1, 0xfff59d);
-  g.set(-2, 1, 0, 0xfff59d);
-  const m = toMesh(g);
+  const m = trafficCarModel(pickOne([0x1e88e5, 0xfdd835, 0xeeeeee, 0x43a047, 0x8e24aa, 0x26c6da]));
   m.position.set(roadMin + lifeRng() * (roadMax - roadMin), 0, 7);
   m.userData.speed = 7 + lifeRng() * 4;
   scene.add(m);
@@ -136,10 +131,7 @@ const traffic = Array.from({ length: Math.ceil(N * 1.3) }, () => {
 // Two people per island, pacing the sidewalks once the island has built.
 const walkers = stops.flatMap((stop) =>
   [5, 11].map((z) => {
-    const g = new VoxelGrid(lifeRng);
-    g.set(0, 1, 0, pickOne(SHIRTS));
-    g.set(0, 2, 0, pickOne(SKIN));
-    const m = toMesh(g);
+    const m = personModel(pickOne(SHIRTS), pickOne(SKIN));
     const half = stop.W / 2 - 2;
     m.position.set(stop.x + (lifeRng() - 0.5) * half, 0, z);
     Object.assign(m.userData, { stop, min: stop.x - half, max: stop.x + half, dir: lifeRng() < 0.5 ? 1 : -1, speed: 1.2 + lifeRng(), phase: lifeRng() * 10, jumpAt: -1e9 });
@@ -150,12 +142,8 @@ const walkers = stops.flatMap((stop) =>
 );
 
 // Birds: a loose V that flaps (squashes) as it crosses the sky.
-const birdGrid = new VoxelGrid(lifeRng);
-birdGrid.set(0, 0, 0, 0x37474f);
-birdGrid.set(-1, 1, 0, 0x455a64);
-birdGrid.set(1, 1, 0, 0x455a64);
 const birds = Array.from({ length: 5 }, (_, i) => {
-  const m = toMesh(birdGrid, { shadows: false });
+  const m = birdModel();
   m.scale.setScalar(0.45);
   m.userData.offset = new THREE.Vector3(-i * 2.2, (i % 2) * 0.8, (i % 2 ? 1 : -1) * i * 1.4);
   m.userData.phase = i * 0.7;
@@ -183,7 +171,7 @@ function setTimeOfDay(t) {
   if (Math.abs(t - dayT) < 0.004) return;
   dayT = t;
   sun.color.copy(MORNING.sun).lerp(GOLDEN.sun, t);
-  sun.intensity = 3.2 - t * 0.2;
+  sun.intensity = SUN - t * 0.2;
   SUN_OFFSET.lerpVectors(SUN_MORNING, SUN_GOLDEN, t); // shadows lengthen over the career
   hemi.color.copy(MORNING.sky).lerp(GOLDEN.sky, t);
   drawSky(t);
@@ -232,16 +220,8 @@ addEventListener('keydown', (e) => {
 function resize() {
   const w = innerWidth, h = innerHeight, aspect = w / h;
   setSize(w, h);
-  const viewH = Math.max(74, 66 / aspect);
-  const viewW = viewH * aspect;
   // Leave room for the job card: push the scene up on portrait, right on wide screens.
-  const by = aspect < 0.8 ? 0.17 : 0;
-  const bx = aspect > 1.2 ? 0.1 : 0;
-  camera.left = -viewW * (0.5 + bx);
-  camera.right = viewW * (0.5 - bx);
-  camera.top = viewH * (0.5 - by);
-  camera.bottom = -viewH * (0.5 + by);
-  camera.updateProjectionMatrix();
+  frameView(Math.max(66, 56 / aspect), aspect > 1.2 ? 0.1 : 0, aspect < 0.8 ? 0.17 : 0);
 }
 addEventListener('resize', resize);
 resize();
@@ -410,8 +390,11 @@ const pointer = new THREE.Vector2();
 function pick(e) {
   pointer.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
-  const hit = raycaster.intersectObjects(pickables, false).find((h) => !h.object.userData.anim || h.object.userData.anim.start !== null || !h.object.material.defines);
-  return hit?.object.userData.job;
+  // skip voxels and model pieces that haven't been built in yet
+  const hit = raycaster.intersectObjects(pickables, true).find((h) => h.object.visible && (!h.object.userData.anim || h.object.userData.anim.start !== null || !h.object.material.defines));
+  let o = hit?.object;
+  while (o && o.userData.job === undefined) o = o.parent; // model pieces belong to their group
+  return o?.userData.job;
 }
 canvas.addEventListener('click', (e) => {
   const i = pick(e);
@@ -492,8 +475,7 @@ function frame(now) {
   if (sideOpen) focusGoal.copy(sideStop.pos).add(new THREE.Vector3(0, FOCUS_Y - 2, 0));
   else focusGoal.set(focusX, FOCUS_Y, 0);
   focus.lerp(focusGoal, 1 - Math.exp(-dt * 5));
-  camera.position.copy(focus).add(ISO_OFFSET); // labels below project with this frame's camera
-  camera.lookAt(focus);
+  aim(focus); // labels below project with this frame's camera
 
   // car: face the way it's driving, bounce a little while moving
   const v = (carX - prevCarX) / Math.max(dt, 1e-3);
@@ -510,8 +492,10 @@ function frame(now) {
     // hover wobble
     const t = (now - (stop.pokeAt ?? -1e9)) / 1000;
     stop.sMesh.scale.y = t < 1 ? 1 + 0.06 * Math.exp(-t * 5) * Math.sin(t * 40) : 1;
+    stop.anim.update?.(now); // rounded models animate on the CPU
     updateParts(stop, now);
   }
+  sideStop?.anim.update?.(now);
   if (reduceMotion) {
     finishFrame(now);
     return;

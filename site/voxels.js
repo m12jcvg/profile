@@ -8,6 +8,9 @@ export function configureVoxels(o) {
   Object.assign(opts, o);
 }
 const SNOW = new THREE.Color(0xf3f7fb);
+// Cartoon look: colours a notch more saturated than the palette, lighter AO, and a bright
+// rim on every outer edge so blocks read as rounded toy pieces rather than sharp cubes.
+const SATURATION = 1.3;
 
 // Each grid becomes one merged mesh holding only the faces you can see. Every face
 // corner gets baked ambient occlusion (darker where blocks meet, like Minecraft's
@@ -20,19 +23,21 @@ const FACES = [
   [2, 1, 0, 1], [2, -1, 0, 1],
 ];
 const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
-const AO = [0.45, 0.65, 0.84, 1]; // brightness by number of open neighbours
+const AO = [0.55, 0.72, 0.87, 1]; // brightness by number of open neighbours
 const color = new THREE.Color();
 const snowCap = new THREE.Color();
+const hsl = {};
 
 // `solid` answers occupancy for AO, so blocks from other grids (e.g. a building
 // standing on its island) still darken the corners they touch.
 export function buildGeometry(grid, solid = (x, y, z) => grid.has(x, y, z), delays) {
-  const pos = [], nrm = [], col = [], ctr = [], dly = [], idx = [];
+  const pos = [], nrm = [], col = [], ctr = [], dly = [], uvs = [], edg = [], idx = [];
   const p = [0, 0, 0], q = [0, 0, 0];
   grid.visible().forEach((v, vi) => {
     const c = [v.x, v.y, v.z];
     const delay = delays ? delays(v, vi) : 0; // one delay per voxel, so it falls as a solid block
-    color.setHex(v.color);
+    color.setHex(v.color).getHSL(hsl);
+    color.setHSL(hsl.h, Math.min(1, hsl.s * SATURATION), hsl.l);
     for (const [axis, sign, ua, va] of FACES) {
       p[0] = v.x; p[1] = v.y; p[2] = v.z;
       p[axis] += sign;
@@ -47,6 +52,15 @@ export function buildGeometry(grid, solid = (x, y, z) => grid.has(x, y, z), dela
         q[ua] -= du;
         const s2 = solid(q[0], q[1], q[2]);
         return s1 && s2 ? 0 : 3 - (s1 + s2 + corner);
+      });
+      // Rim flags for the -u, +u, -v, +v edges: an edge is convex when nothing continues
+      // the face in that direction, neither level with it nor stepping up over it.
+      const rim = [[ua, -1], [ua, 1], [va, -1], [va, 1]].map(([a, d]) => {
+        q[0] = v.x; q[1] = v.y; q[2] = v.z;
+        q[a] += d;
+        if (solid(q[0], q[1], q[2])) return 0;
+        q[axis] += sign;
+        return solid(q[0], q[1], q[2]) ? 0 : 1;
       });
       CORNERS.forEach(([du, dv], k) => {
         const vert = [...c];
@@ -63,6 +77,8 @@ export function buildGeometry(grid, solid = (x, y, z) => grid.has(x, y, z), dela
         col.push(tint.r * f, tint.g * f, tint.b * f);
         ctr.push(...c);
         dly.push(delay);
+        uvs.push((du + 1) / 2, (dv + 1) / 2);
+        edg.push(...rim);
       });
       // Split the quad along the brighter diagonal so AO interpolates smoothly.
       const tri = ao[0] + ao[2] >= ao[1] + ao[3] ? [0, 1, 2, 0, 2, 3] : [1, 2, 3, 1, 3, 0];
@@ -76,6 +92,8 @@ export function buildGeometry(grid, solid = (x, y, z) => grid.has(x, y, z), dela
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setAttribute('aCenter', new THREE.Float32BufferAttribute(ctr, 3));
   g.setAttribute('aDelay', new THREE.Float32BufferAttribute(dly, 1));
+  g.setAttribute('aFace', new THREE.Float32BufferAttribute(uvs, 2));
+  g.setAttribute('aRim', new THREE.Float32BufferAttribute(edg, 4));
   g.setIndex(idx);
   return g;
 }
@@ -96,7 +114,24 @@ function injectAnim(shader, uniforms) {
     .replace('#include <begin_vertex>', `#include <begin_vertex>${ANIM_GLSL}`);
 }
 
+// Lights up a thin band along each convex edge, like light catching a rounded corner.
+function injectRim(shader) {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute vec2 aFace;\nattribute vec4 aRim;\nvarying vec2 vFace;\nvarying vec4 vRim;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFace = aFace;\nvRim = aRim;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vFace;\nvarying vec4 vRim;')
+    .replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      vec4 dist = mix(vec4(1.0), vec4(vFace.x, 1.0 - vFace.x, vFace.y, 1.0 - vFace.y), vRim);
+      float rim = 1.0 - smoothstep(0.03, 0.2, min(min(dist.x, dist.y), min(dist.z, dist.w)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, min(diffuseColor.rgb * 1.35 + 0.08, 1.0), rim * 0.7);`,
+    );
+}
+
 export const staticMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
+staticMaterial.onBeforeCompile = injectRim;
 
 export function toMesh(grid, { shadows = true, solid, animate = false, material = staticMaterial } = {}) {
   const r = mulberry32(grid.cells.size);
@@ -115,13 +150,16 @@ export function toMesh(grid, { shadows = true, solid, animate = false, material 
   if (animate) {
     // Each animated mesh gets its own materials so it can have its own start time;
     // the depth material repeats the animation so shadows follow the falling blocks.
-    const animated = (m, key) => {
+    const animated = (m, key, rim) => {
       m.defines = { VOXEL_ANIM: '' };
-      m.onBeforeCompile = (sh) => injectAnim(sh, anim);
+      m.onBeforeCompile = (sh) => {
+        injectAnim(sh, anim);
+        if (rim) injectRim(sh);
+      };
       m.customProgramCacheKey = () => key;
       return m;
     };
-    mesh.material = animated(new THREE.MeshLambertMaterial({ vertexColors: true }), 'voxel-anim');
+    mesh.material = animated(new THREE.MeshLambertMaterial({ vertexColors: true }), 'voxel-anim', true);
     mesh.customDepthMaterial = animated(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), 'voxel-anim-depth');
   }
   mesh.castShadow = mesh.receiveShadow = shadows;

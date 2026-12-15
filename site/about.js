@@ -1,8 +1,9 @@
 // "Off the clock": one island about life outside work, split into four zones.
 import * as THREE from 'three';
 import { profile, about } from './jobs.js';
-import { generateAbout, cloud, mulberry32 } from './world.js';
-import { configureVoxels, toMesh, startAssembly, clock } from './voxels.js';
+import { mulberry32 } from './world.js';
+import { configureVoxels, startAssembly, clock } from './voxels.js';
+import { configureModels, aboutModel, cloudModel } from './models.js';
 import { createStage } from './stage.js';
 import { play, honk, blip, bindMuteButton } from './sound.js';
 
@@ -10,8 +11,9 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const small = matchMedia('(max-width: 760px)').matches;
 
 configureVoxels({ snowy: false, reduceMotion }); // only the mountain is snowy, and it's built that way
+configureModels({ snowy: false, reduceMotion });
 const canvas = document.getElementById('scene');
-const { scene, camera, sun, drawSky, setSize, render } = createStage(canvas, { small });
+const { scene, camera, sun, drawSky, setSize, frame: frameView, aim, render } = createStage(canvas, { small });
 drawSky(0.2);
 sun.color.set(0xfff0d6);
 Object.assign(sun.shadow.camera, { left: -85, right: 85, top: 85, bottom: -85 }); // both islands
@@ -20,27 +22,23 @@ sun.shadow.camera.updateProjectionMatrix();
 // Where the camera goes for each zone, and where each zone's label floats.
 const ZONES = {
   all: { focus: [21, 4, 0], zoom: 0.72 },
-  mountain: { focus: [-14, 8, -11], zoom: 2.1, label: [-16, 20, -13] },
-  home: { focus: [27, 3, -16], zoom: 1.55, label: [16, 11, -13] },
-  beach: { focus: [-15, 2, 12], zoom: 2.4, label: [-16, 11, 12] },
-  bbq: { focus: [16, 3, 12], zoom: 2.4, label: [16, 10, 12] },
-  food: { focus: [62, 4, 1], zoom: 1.9, label: [59, 16, -8] },
+  mountain: { focus: [-14, 8, -11], zoom: 1.2, label: [-16, 20, -13] },
+  home: { focus: [27, 3, -16], zoom: 1, label: [16, 11, -13] },
+  beach: { focus: [-15, 2, 12], zoom: 1.3, label: [-16, 11, 12] },
+  bbq: { focus: [16, 3, 12], zoom: 1.3, label: [16, 10, 12] },
+  food: { focus: [62, 4, 1], zoom: 1.6, label: [59, 16, -8] },
 };
 
 // ---------- world ----------
 
-const world = generateAbout();
-const solid = (x, y, z) => world.base.has(x, y, z) || world.s.has(x, y, z);
-const baseMesh = toMesh(world.base, { solid });
-const sMesh = toMesh(world.s, { solid, animate: true });
+const world = aboutModel();
+const { base: baseMesh, s: sMesh } = world;
 scene.add(baseMesh, sMesh);
 startAssembly(sMesh.userData.anim, performance.now());
 
-// Screens glow: unlit materials whose colour we animate.
-const glow = () => new THREE.MeshBasicMaterial({ vertexColors: true });
+// Moving and clickable parts. Screens (tv, code, arcade) are unlit meshes whose colour we animate.
 const props = world.props.map((p) => {
-  const lit = ['tv', 'code', 'arcade'].includes(p.name);
-  const mesh = p.grid ? toMesh(p.grid, { material: lit ? glow() : undefined }) : new THREE.Object3D();
+  const mesh = p.mesh ?? new THREE.Object3D(); // the grill smoke is just a point
   mesh.position.set(...p.at);
   Object.assign(mesh.userData, p, { home: mesh.position.clone(), pokeAt: -1e9, size: p.name === 'rider' ? 1.3 : 1 });
   scene.add(mesh);
@@ -92,9 +90,8 @@ const snow = !reduceMotion && (() => {
 })();
 
 const cloudRng = mulberry32(7);
-const cloudMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9 });
 const clouds = Array.from({ length: 5 }, () => {
-  const m = toMesh(cloud(cloudRng), { shadows: false, material: cloudMat, solid: () => false });
+  const m = cloudModel(cloudRng);
   m.position.set(-80 + cloudRng() * 160, 26 + cloudRng() * 6, -70 + cloudRng() * 20);
   scene.add(m);
   return m;
@@ -156,11 +153,16 @@ addEventListener('keydown', (e) => {
 
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
-const pickables = [baseMesh, sMesh, ...props.filter((m) => m.isMesh)];
+const pickables = [baseMesh, sMesh, ...props.filter((m) => m.userData.name !== 'smoke')];
 function pick(e) {
   pointer.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
-  return raycaster.intersectObjects(pickables, false)[0];
+  return raycaster.intersectObjects(pickables, true).find((h) => h.object.visible); // skip pieces not built in yet
+}
+// The prop a hit piece belongs to (props are groups of pieces), or null for scenery.
+function propOf(o) {
+  while (o && !o.userData.name) o = o.parent;
+  return o;
 }
 const zoneAt = ({ x, z }) => (x > 43 ? 'food' : x < -2 ? (z < -2 ? 'mountain' : z > 1 ? 'beach' : null) : x > 1 ? (z < -2 ? 'home' : z > 1 ? 'bbq' : null) : null);
 
@@ -168,8 +170,9 @@ canvas.addEventListener('click', (e) => {
   const hit = pick(e);
   if (!hit) return;
   const now = performance.now();
-  const name = hit.object.userData.name;
-  if (name) hit.object.userData.pokeAt = now;
+  const target = propOf(hit.object);
+  const name = target?.userData.name;
+  if (name) target.userData.pokeAt = now;
   if (name === 'car') honk();
   else if (name === 'tv') {
     channel += 0.23; // channel surfing
@@ -203,15 +206,7 @@ canvas.addEventListener('pointermove', (e) => (hover = e));
 function resize() {
   const w = innerWidth, h = innerHeight, aspect = w / h;
   setSize(w, h);
-  const viewH = Math.max(70, 86 / aspect);
-  const viewW = viewH * aspect;
-  const by = aspect < 0.8 ? 0.08 : 0;
-  const bx = aspect > 1.2 ? 0.08 : 0;
-  camera.left = -viewW * (0.5 + bx);
-  camera.right = viewW * (0.5 - bx);
-  camera.top = viewH * (0.5 - by);
-  camera.bottom = -viewH * (0.5 + by);
-  camera.updateProjectionMatrix();
+  frameView(Math.max(70, 86 / aspect), aspect > 1.2 ? 0.08 : 0, aspect < 0.8 ? 0.08 : 0);
 }
 addEventListener('resize', resize);
 resize();
@@ -230,6 +225,7 @@ function frame(now) {
   last = now;
   clock.value = now;
 
+  world.anim.update(now); // pieces drop in on the CPU
   const zone = ZONES[current];
   goal.set(...zone.focus);
   const k = 1 - Math.exp(-dt * 4);
@@ -251,7 +247,7 @@ function frame(now) {
     const d = m.userData;
     m.visible = built || d.name === 'smoke';
     if (!built) continue;
-    if (m.isMesh) m.scale.setScalar(d.size * Math.max(grow, 0.001));
+    if (d.name !== 'smoke') m.scale.setScalar(d.size * Math.max(grow, 0.001));
     if (reduceMotion) continue;
     const t = now / 1000;
     switch (d.name) {
@@ -351,9 +347,7 @@ function frame(now) {
   }
 
   // Labels: all four in the overview, only the selected zone's when zoomed in.
-  camera.position.copy(focus).add(new THREE.Vector3(100, 100, 100));
-  camera.lookAt(focus);
-  camera.updateMatrixWorld();
+  aim(focus);
   for (const l of labels) {
     projected.copy(l.anchor).project(camera);
     const show = built && (current === 'all' || current === l.id) && Math.abs(projected.x) < 0.95 && Math.abs(projected.y) < 0.95;
